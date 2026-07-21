@@ -1,0 +1,642 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<meta name="theme-color" content="#111715" />
+<title>Alchemy of Air — Looping LCD Artwork</title>
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; }
+  html, body {
+    width: 100%;
+    height: 100%;
+    margin: 0;
+    overflow: hidden;
+    background: #0d1110;
+  }
+  body {
+    display: grid;
+    place-items: center;
+  }
+  canvas {
+    width: 100vmin;
+    height: 100vmin;
+    display: block;
+    background: #111715;
+  }
+  @media (orientation: portrait) {
+    canvas { width: 100vw; height: 100vw; }
+  }
+</style>
+</head>
+<body>
+<canvas id="scene" aria-label="Looping art-deco bubble animation"></canvas>
+<script>
+(() => {
+  'use strict';
+
+  const canvas = document.getElementById('scene');
+  const ctx = canvas.getContext('2d', { alpha: false, desynchronized: true });
+  const TAU = Math.PI * 2;
+  const LOOP_MS = 14000;
+  const DESIGN = 1000;
+
+  const C = {
+    paper: '#d5b180',
+    paperLight: '#efd3a0',
+    ink: '#111715',
+    ink2: '#17201d',
+    gold: '#8d5c26',
+    goldLight: '#c08a45',
+    teal: '#506d6a',
+    tealLight: '#87aaa2',
+    coral: '#b86750',
+    mauve: '#574751',
+    cream: '#e5c998'
+  };
+
+  let dpr = 1;
+  let grainTile;
+  let specks = [];
+  let dust = [];
+
+  const fract = n => n - Math.floor(n);
+  const hash = n => fract(Math.sin(n * 127.1) * 43758.5453123);
+  const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+  const smooth = t => t * t * (3 - 2 * t);
+  const easeOut = t => 1 - Math.pow(1 - t, 3);
+
+  function resize() {
+    dpr = Math.min(2, window.devicePixelRatio || 1);
+    const css = Math.max(1, Math.min(innerWidth, innerHeight));
+    canvas.width = Math.round(css * dpr);
+    canvas.height = Math.round(css * dpr);
+    canvas.style.width = css + 'px';
+    canvas.style.height = css + 'px';
+    makeGrainTile();
+    seedParticles();
+  }
+
+  function makeGrainTile() {
+    const s = 180;
+    const tile = document.createElement('canvas');
+    tile.width = s;
+    tile.height = s;
+    const g = tile.getContext('2d');
+    const img = g.createImageData(s, s);
+    for (let i = 0; i < img.data.length; i += 4) {
+      const n = Math.floor(hash(i * 0.119 + 14.2) * 255);
+      img.data[i] = n;
+      img.data[i + 1] = n;
+      img.data[i + 2] = n;
+      img.data[i + 3] = 38 + Math.floor(hash(i * 0.071) * 38);
+    }
+    g.putImageData(img, 0, 0);
+    grainTile = ctx.createPattern(tile, 'repeat');
+  }
+
+  function seedParticles() {
+    specks = Array.from({ length: 92 }, (_, i) => ({
+      a: hash(i * 9.17),
+      b: hash(i * 4.91 + 2),
+      c: hash(i * 7.13 + 5),
+      d: hash(i * 1.37 + 8),
+      size: 1.1 + hash(i * 5.21) * 4.2
+    }));
+    dust = Array.from({ length: 150 }, (_, i) => ({
+      x: hash(i * 3.73),
+      y: hash(i * 6.41 + 4),
+      r: 0.4 + hash(i * 8.77) * 1.3,
+      a: 0.018 + hash(i * 2.91) * 0.045
+    }));
+  }
+
+  function roundedRectPath(x, y, w, h, r) {
+    ctx.beginPath();
+    ctx.moveTo(x + r, y);
+    ctx.lineTo(x + w - r, y);
+    ctx.quadraticCurveTo(x + w, y, x + w, y + r);
+    ctx.lineTo(x + w, y + h - r);
+    ctx.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
+    ctx.lineTo(x + r, y + h);
+    ctx.quadraticCurveTo(x, y + h, x, y + h - r);
+    ctx.lineTo(x, y + r);
+    ctx.quadraticCurveTo(x, y, x + r, y);
+    ctx.closePath();
+  }
+
+  function line(x1, y1, x2, y2, width, color, alpha = 1) {
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    ctx.strokeStyle = color;
+    ctx.lineWidth = width;
+    ctx.beginPath();
+    ctx.moveTo(x1, y1);
+    ctx.lineTo(x2, y2);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  function drawPaperAndPanel(t) {
+    // Parchment surround.
+    const paper = ctx.createRadialGradient(500, 480, 180, 500, 500, 760);
+    paper.addColorStop(0, C.paperLight);
+    paper.addColorStop(0.7, C.paper);
+    paper.addColorStop(1, '#b78958');
+    ctx.fillStyle = paper;
+    ctx.fillRect(0, 0, DESIGN, DESIGN);
+
+    // Slightly imperfect, printed black panel.
+    roundedRectPath(22, 22, 956, 956, 7);
+    ctx.fillStyle = C.ink;
+    ctx.fill();
+
+    const vignette = ctx.createRadialGradient(500, 465, 120, 500, 500, 650);
+    vignette.addColorStop(0, 'rgba(43,56,51,0.18)');
+    vignette.addColorStop(0.62, 'rgba(10,14,13,0.02)');
+    vignette.addColorStop(1, 'rgba(0,0,0,0.62)');
+    ctx.fillStyle = vignette;
+    roundedRectPath(22, 22, 956, 956, 7);
+    ctx.fill();
+
+    // Fine paper grit in the outer margin.
+    ctx.save();
+    ctx.globalAlpha = 0.21;
+    ctx.globalCompositeOperation = 'multiply';
+    ctx.fillStyle = grainTile;
+    ctx.fillRect(0, 0, DESIGN, DESIGN);
+    ctx.restore();
+
+    // Art-deco frame.
+    ctx.save();
+    ctx.strokeStyle = C.gold;
+    ctx.lineWidth = 2.5;
+    ctx.globalAlpha = 0.82;
+    ctx.strokeRect(39, 39, 922, 922);
+    ctx.lineWidth = 1;
+    ctx.strokeRect(48, 48, 904, 904);
+    ctx.restore();
+
+    // Corner blocks and stepped geometry.
+    const corner = (sx, sy, flipX, flipY) => {
+      ctx.save();
+      ctx.translate(sx, sy);
+      ctx.scale(flipX, flipY);
+      ctx.strokeStyle = C.gold;
+      ctx.globalAlpha = 0.72;
+      ctx.lineWidth = 2;
+      ctx.strokeRect(0, 0, 58, 58);
+      ctx.strokeRect(10, 10, 38, 38);
+      line(0, 17, 68, 17, 1.2, C.gold, 0.62);
+      line(17, 0, 17, 68, 1.2, C.gold, 0.62);
+      ctx.restore();
+    };
+    corner(42, 42, 1, 1);
+    corner(958, 42, -1, 1);
+    corner(42, 958, 1, -1);
+    corner(958, 958, -1, -1);
+
+    // Long sparse rules, slightly alive like ink under glass.
+    const pulse = 0.76 + Math.sin(t * TAU) * 0.04;
+    line(305, 948, 690, 948, 2, C.goldLight, pulse);
+    line(690, 948, 948, 948, 1, C.gold, 0.58);
+    line(52, 50, 240, 50, 1.5, C.gold, 0.64);
+  }
+
+  function drawGeometricBackdrop(t) {
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(48, 48, 904, 904);
+    ctx.clip();
+
+    // Top-left vertical bars.
+    ctx.fillStyle = C.mauve;
+    ctx.globalAlpha = 0.72;
+    ctx.fillRect(104, 48, 48, 185);
+    ctx.fillStyle = C.teal;
+    ctx.fillRect(153, 48, 76, 185);
+    ctx.fillStyle = C.ink2;
+    ctx.fillRect(48, 48, 56, 185);
+
+    // Cream moon partially swallowed by the black circle.
+    ctx.fillStyle = C.cream;
+    ctx.globalAlpha = 0.92;
+    ctx.beginPath();
+    ctx.arc(221, 188, 74, 0, TAU);
+    ctx.fill();
+    ctx.fillStyle = C.ink;
+    ctx.beginPath();
+    ctx.arc(135, 315, 162, 0, TAU);
+    ctx.fill();
+    ctx.strokeStyle = C.gold;
+    ctx.lineWidth = 2;
+    ctx.globalAlpha = 0.64;
+    ctx.beginPath();
+    ctx.arc(135, 315, 164, 3.68, 5.33);
+    ctx.stroke();
+
+    // Bottom-right stepped arcs.
+    const shift = Math.sin(t * TAU) * 2.5;
+    ctx.fillStyle = C.teal;
+    ctx.globalAlpha = 0.74;
+    ctx.beginPath();
+    ctx.arc(965 + shift, 770, 120, Math.PI * 0.88, Math.PI * 1.5);
+    ctx.lineTo(965 + shift, 770);
+    ctx.fill();
+    ctx.beginPath();
+    ctx.arc(930 + shift, 855, 105, Math.PI * 0.95, Math.PI * 1.56);
+    ctx.lineTo(930 + shift, 855);
+    ctx.fill();
+
+    ctx.fillStyle = C.coral;
+    ctx.globalAlpha = 0.92;
+    ctx.beginPath();
+    ctx.arc(835, 934, 167, Math.PI, Math.PI * 1.5);
+    ctx.lineTo(835, 934);
+    ctx.fill();
+    ctx.fillStyle = C.cream;
+    ctx.beginPath();
+    ctx.arc(648, 958, 78, Math.PI, Math.PI * 1.5);
+    ctx.lineTo(648, 958);
+    ctx.fill();
+    ctx.fillStyle = C.ink;
+    ctx.beginPath();
+    ctx.arc(940, 956, 138, Math.PI, Math.PI * 1.5);
+    ctx.lineTo(940, 956);
+    ctx.fill();
+
+    ctx.restore();
+  }
+
+  function bezier(p0, p1, p2, p3, t) {
+    const u = 1 - t;
+    const tt = t * t;
+    const uu = u * u;
+    const uuu = uu * u;
+    const ttt = tt * t;
+    return {
+      x: uuu * p0.x + 3 * uu * t * p1.x + 3 * u * tt * p2.x + ttt * p3.x,
+      y: uuu * p0.y + 3 * uu * t * p1.y + 3 * u * tt * p2.y + ttt * p3.y
+    };
+  }
+
+  function drawWand(t) {
+    ctx.save();
+    ctx.translate(146, 847);
+    ctx.rotate(-0.28);
+
+    // Handle.
+    const handle = ctx.createLinearGradient(-17, 0, 17, 0);
+    handle.addColorStop(0, '#3b2616');
+    handle.addColorStop(0.28, C.goldLight);
+    handle.addColorStop(0.58, '#6e421f');
+    handle.addColorStop(1, '#211610');
+    ctx.strokeStyle = handle;
+    ctx.lineWidth = 24;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(-12, 192);
+    ctx.lineTo(0, 52);
+    ctx.stroke();
+    ctx.strokeStyle = 'rgba(232,183,101,0.56)';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(-6, 187);
+    ctx.lineTo(5, 57);
+    ctx.stroke();
+
+    // Neck.
+    ctx.fillStyle = '#6f4424';
+    ctx.beginPath();
+    ctx.ellipse(0, 45, 17, 28, 0, 0, TAU);
+    ctx.fill();
+    line(-13, 35, 13, 35, 2, C.goldLight, 0.75);
+    line(-14, 49, 14, 49, 1, C.goldLight, 0.48);
+
+    // Ring, rendered as layered ellipses.
+    ctx.translate(0, -8);
+    const breathe = 1 + Math.sin(t * TAU) * 0.007;
+    ctx.scale(breathe, 1 / breathe);
+    ctx.strokeStyle = '#3b2416';
+    ctx.lineWidth = 24;
+    ctx.beginPath();
+    ctx.ellipse(0, -64, 59, 91, 0, 0, TAU);
+    ctx.stroke();
+    ctx.strokeStyle = C.goldLight;
+    ctx.globalAlpha = 0.82;
+    ctx.lineWidth = 13;
+    ctx.stroke();
+    ctx.strokeStyle = '#d0a35c';
+    ctx.globalAlpha = 0.48;
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.ellipse(-5, -68, 51, 82, 0, 3.65, 5.9);
+    ctx.stroke();
+    ctx.strokeStyle = '#2b1b12';
+    ctx.globalAlpha = 0.92;
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.ellipse(3, -61, 48, 78, 0, 0.18, 2.65);
+    ctx.stroke();
+
+    // Wet film collecting at bottom of loop.
+    ctx.globalCompositeOperation = 'screen';
+    ctx.globalAlpha = 0.58;
+    ctx.fillStyle = 'rgba(103,151,146,0.26)';
+    ctx.beginPath();
+    ctx.moveTo(-40, 2);
+    ctx.quadraticCurveTo(-5, 21 + Math.sin(t * TAU) * 3, 40, -1);
+    ctx.quadraticCurveTo(18, 31, -19, 25);
+    ctx.closePath();
+    ctx.fill();
+    ctx.strokeStyle = C.coral;
+    ctx.lineWidth = 2;
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  function bubblePath(r, wobble, phase, stretch = 1) {
+    const points = 72;
+    ctx.beginPath();
+    for (let i = 0; i <= points; i++) {
+      const a = i / points * TAU;
+      const n = Math.sin(a * 3 + phase * TAU) * 0.5 + Math.sin(a * 5 - phase * TAU * 0.7) * 0.28;
+      const rr = r * (1 + wobble * n);
+      const x = Math.cos(a) * rr;
+      const y = Math.sin(a) * rr * stretch;
+      if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+    }
+    ctx.closePath();
+  }
+
+  function drawBubble(x, y, r, local, seed, alpha = 1) {
+    const wobble = 0.018 + 0.025 * Math.sin((local + seed) * TAU);
+    const stretch = 1 + 0.14 * Math.sin((local * 1.3 + seed) * TAU);
+    const rot = Math.sin((local + seed) * TAU) * 0.16;
+
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.rotate(rot);
+    ctx.globalAlpha = alpha;
+
+    // Barely-there translucent body.
+    bubblePath(r, wobble, local + seed, stretch);
+    const body = ctx.createRadialGradient(-r * 0.35, -r * 0.38, r * 0.06, 0, 0, r * 1.1);
+    body.addColorStop(0, 'rgba(237,213,168,0.20)');
+    body.addColorStop(0.28, 'rgba(87,132,127,0.06)');
+    body.addColorStop(0.73, 'rgba(8,15,14,0.02)');
+    body.addColorStop(1, 'rgba(184,103,80,0.13)');
+    ctx.fillStyle = body;
+    ctx.fill();
+
+    // Printed, imperfect cream edge.
+    ctx.globalCompositeOperation = 'screen';
+    ctx.strokeStyle = C.cream;
+    ctx.lineWidth = Math.max(1.1, r * 0.018);
+    ctx.globalAlpha = alpha * 0.74;
+    ctx.stroke();
+
+    // Chromatic edge registration — teal and coral slightly misaligned.
+    ctx.save();
+    ctx.translate(-r * 0.018, r * 0.008);
+    bubblePath(r * 0.987, wobble * 1.2, local + seed + 0.13, stretch);
+    ctx.strokeStyle = C.tealLight;
+    ctx.lineWidth = Math.max(1, r * 0.015);
+    ctx.globalAlpha = alpha * 0.58;
+    ctx.stroke();
+    ctx.restore();
+
+    ctx.save();
+    ctx.translate(r * 0.019, -r * 0.006);
+    bubblePath(r * 0.975, wobble * 0.8, local + seed + 0.31, stretch);
+    ctx.strokeStyle = C.coral;
+    ctx.lineWidth = Math.max(1, r * 0.012);
+    ctx.globalAlpha = alpha * 0.48;
+    ctx.stroke();
+    ctx.restore();
+
+    // Soft highlight and lower rim.
+    ctx.strokeStyle = 'rgba(248,226,184,0.82)';
+    ctx.lineCap = 'round';
+    ctx.lineWidth = Math.max(2, r * 0.035);
+    ctx.globalAlpha = alpha * 0.72;
+    ctx.beginPath();
+    ctx.arc(-r * 0.08, -r * 0.04, r * 0.72, 3.48, 4.62);
+    ctx.stroke();
+    ctx.strokeStyle = 'rgba(184,103,80,0.72)';
+    ctx.lineWidth = Math.max(1, r * 0.018);
+    ctx.globalAlpha = alpha * 0.44;
+    ctx.beginPath();
+    ctx.arc(r * 0.04, r * 0.03, r * 0.79, 0.25, 1.5);
+    ctx.stroke();
+
+    // Sparse stipple inside the film.
+    ctx.globalCompositeOperation = 'source-over';
+    ctx.fillStyle = C.cream;
+    for (let i = 0; i < Math.min(30, Math.floor(r / 3)); i++) {
+      const a = hash(seed * 400 + i * 19.7) * TAU;
+      const rr = Math.sqrt(hash(seed * 900 + i * 3.1)) * r * 0.82;
+      const px = Math.cos(a) * rr;
+      const py = Math.sin(a) * rr * stretch;
+      ctx.globalAlpha = alpha * (0.04 + hash(i + seed * 7) * 0.13);
+      ctx.beginPath();
+      ctx.arc(px, py, 0.6 + hash(i * 8 + seed) * 1.15, 0, TAU);
+      ctx.fill();
+    }
+
+    ctx.restore();
+  }
+
+  function drawCapBubble(x, y, r, phase, alpha) {
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.globalAlpha = alpha;
+    ctx.globalCompositeOperation = 'screen';
+    ctx.fillStyle = 'rgba(109,151,145,0.07)';
+    ctx.beginPath();
+    ctx.arc(0, 0, r, Math.PI, TAU);
+    ctx.lineTo(r, 0);
+    ctx.quadraticCurveTo(0, 4 + Math.sin(phase * TAU) * 2, -r, 0);
+    ctx.closePath();
+    ctx.fill();
+    ctx.strokeStyle = C.cream;
+    ctx.lineWidth = 2;
+    ctx.globalAlpha *= 0.72;
+    ctx.stroke();
+    ctx.strokeStyle = C.tealLight;
+    ctx.globalAlpha *= 0.7;
+    ctx.beginPath();
+    ctx.arc(-2, 0, r - 3, Math.PI * 1.05, Math.PI * 1.92);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  function drawRupture(cx, cy, r, t) {
+    const pulse = 1 + Math.sin(t * TAU) * 0.035;
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.rotate(-0.42 + Math.sin(t * TAU) * 0.025);
+    ctx.scale(pulse, 1 / pulse);
+    ctx.globalCompositeOperation = 'screen';
+
+    // Crescent-like torn membrane.
+    ctx.strokeStyle = C.cream;
+    ctx.lineWidth = 2.2;
+    ctx.globalAlpha = 0.68;
+    ctx.beginPath();
+    ctx.arc(0, 0, r, 1.55, 4.9);
+    ctx.stroke();
+    ctx.strokeStyle = C.tealLight;
+    ctx.lineWidth = 1.4;
+    ctx.globalAlpha = 0.58;
+    ctx.beginPath();
+    ctx.arc(-4, 1, r * 0.94, 1.58, 4.92);
+    ctx.stroke();
+    ctx.strokeStyle = C.coral;
+    ctx.globalAlpha = 0.43;
+    ctx.beginPath();
+    ctx.arc(5, -2, r * 0.9, 1.72, 4.75);
+    ctx.stroke();
+
+    // Ragged points and inner web.
+    const nodes = [];
+    for (let i = 0; i < 16; i++) {
+      const a = 1.62 + (i / 15) * 3.15;
+      const rr = r * (0.88 + hash(i * 4.1) * 0.2);
+      nodes.push({ x: Math.cos(a) * rr, y: Math.sin(a) * rr });
+    }
+    ctx.lineWidth = 0.75;
+    ctx.strokeStyle = C.cream;
+    ctx.globalAlpha = 0.26;
+    for (let i = 1; i < nodes.length - 1; i++) {
+      ctx.beginPath();
+      ctx.moveTo(nodes[i].x, nodes[i].y);
+      const j = (i * 5 + 3) % nodes.length;
+      ctx.lineTo(nodes[j].x * 0.82, nodes[j].y * 0.82);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  function drawBubbleTrain(t) {
+    const p0 = { x: 185, y: 795 };
+    const p1 = { x: 310, y: 650 };
+    const p2 = { x: 600, y: 420 };
+    const p3 = { x: 646, y: 180 };
+
+    // Persistent rupture/crescent at the crown of the composition.
+    drawRupture(672, 143, 72, t);
+
+    // Staggered bubble life cycles. Every one grows, drifts and bursts at the top.
+    const count = 7;
+    for (let i = 0; i < count; i++) {
+      const local = fract(t + i / count + 0.025);
+      const travel = smooth(clamp(local / 0.9, 0, 1));
+      const p = bezier(p0, p1, p2, p3, travel);
+      const side = Math.sin((local * 1.65 + i * 0.21) * TAU) * (10 + travel * 22);
+      p.x += side;
+      p.y += Math.sin((local * 2.1 + i) * TAU) * 5;
+
+      const born = smooth(clamp(local / 0.1, 0, 1));
+      const die = 1 - smooth(clamp((local - 0.80) / 0.13, 0, 1));
+      const alpha = born * die;
+      const bell = Math.sin(Math.PI * clamp(local / 0.9, 0, 1));
+      const r = 12 + bell * (68 + i % 3 * 10);
+
+      // Lowest bubble is a hemispherical film while it leaves the wand.
+      if (local < 0.12) {
+        drawCapBubble(p.x, p.y, 15 + local * 130, local, alpha);
+      } else {
+        drawBubble(p.x, p.y, r, local, i * 0.133, alpha);
+      }
+    }
+
+    // One slower, grand central bubble to echo the reference composition.
+    const giantPhase = fract(t + 0.37);
+    const gy = 565 - Math.sin(giantPhase * TAU) * 8;
+    const gx = 462 + Math.cos(giantPhase * TAU) * 7;
+    drawBubble(gx, gy, 108, giantPhase, 0.31, 0.84);
+  }
+
+  function drawBurstSpecks(t) {
+    ctx.save();
+    ctx.globalCompositeOperation = 'screen';
+    for (let i = 0; i < specks.length; i++) {
+      const s = specks[i];
+      const life = fract(t * 0.86 + s.a);
+      const fade = Math.sin(Math.PI * life);
+      const ang = -0.35 + s.b * 1.2;
+      const dist = 28 + easeOut(life) * (105 + s.c * 155);
+      const x = 690 + Math.cos(ang) * dist + Math.sin((t + s.d) * TAU) * 4;
+      const y = 155 + Math.sin(ang) * dist + life * 38;
+      const rr = s.size * (0.35 + fade * 0.9);
+      ctx.fillStyle = i % 5 === 0 ? C.tealLight : (i % 7 === 0 ? C.coral : C.cream);
+      ctx.globalAlpha = 0.12 + fade * 0.62;
+      ctx.beginPath();
+      ctx.arc(x, y, rr, 0, TAU);
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+
+  function drawAmbientDust(t) {
+    ctx.save();
+    ctx.globalCompositeOperation = 'screen';
+    ctx.fillStyle = C.cream;
+    for (const d of dust) {
+      const x = d.x * DESIGN + Math.sin((t + d.y) * TAU) * 1.6;
+      const y = d.y * DESIGN + Math.cos((t + d.x) * TAU) * 1.2;
+      ctx.globalAlpha = d.a;
+      ctx.beginPath();
+      ctx.arc(x, y, d.r, 0, TAU);
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+
+  function drawPrintTexture(t) {
+    // Static engraved grain plus a nearly imperceptible moving film shimmer.
+    ctx.save();
+    ctx.globalCompositeOperation = 'soft-light';
+    ctx.globalAlpha = 0.29;
+    ctx.fillStyle = grainTile;
+    ctx.translate((t * 18) % 180, (t * 11) % 180);
+    ctx.fillRect(-190, -190, DESIGN + 380, DESIGN + 380);
+    ctx.restore();
+
+    ctx.save();
+    const sweepX = -280 + t * 1560;
+    const sweep = ctx.createLinearGradient(sweepX - 140, 0, sweepX + 140, 0);
+    sweep.addColorStop(0, 'rgba(255,255,255,0)');
+    sweep.addColorStop(0.5, 'rgba(222,205,168,0.025)');
+    sweep.addColorStop(1, 'rgba(255,255,255,0)');
+    ctx.fillStyle = sweep;
+    ctx.fillRect(32, 32, 936, 936);
+    ctx.restore();
+  }
+
+  function render(ms) {
+    const t = (ms % LOOP_MS) / LOOP_MS;
+    const scale = canvas.width / DESIGN;
+    ctx.setTransform(scale, 0, 0, scale, 0, 0);
+    ctx.clearRect(0, 0, DESIGN, DESIGN);
+
+    drawPaperAndPanel(t);
+    drawGeometricBackdrop(t);
+    drawAmbientDust(t);
+    drawWand(t);
+    drawBubbleTrain(t);
+    drawBurstSpecks(t);
+    drawPrintTexture(t);
+
+    requestAnimationFrame(render);
+  }
+
+  addEventListener('resize', resize, { passive: true });
+  resize();
+  requestAnimationFrame(render);
+})();
+</script>
+</body>
+</html>
